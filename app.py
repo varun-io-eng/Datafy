@@ -1228,10 +1228,10 @@ if st.session_state.logged_in:
 
                     # AI Explanation
                   if client and use_ai and question.strip():
-                        st.markdown("#### 💡 AI Insights & Analysis")
-                        with st.spinner("✨ AI is analyzing your results..."):
-                            explanation = generate_ai_explanation(question.strip(), df)
-                            if explanation:
+                          st.markdown("#### 💡 AI Insights & Analysis")
+                          with st.spinner("✨ AI is analyzing your results..."):
+                              explanation = generate_ai_explanation(question.strip(), df)
+                              if explanation:
                                 chat_entry["explanation"] = explanation
                                 st.info(explanation)
 
