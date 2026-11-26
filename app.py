@@ -514,7 +514,7 @@ Return the SQL query directly."""
         model="openai/gpt-oss-20b",
         messages=[{"role": "user", "content": prompt}],
         temperature=0.1,
-)
+
         )
 
         sql = (response.choices[0].message.content or "").strip()
