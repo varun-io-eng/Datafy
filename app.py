@@ -511,9 +511,10 @@ Return the SQL query directly."""
 
     try:
         response = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.1,
+        model="openai/gpt-oss-20b",
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.1,
+)
         )
 
         sql = (response.choices[0].message.content or "").strip()
