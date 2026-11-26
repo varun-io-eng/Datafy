@@ -14,3 +14,4 @@ xlrd
 protobuf
 python-dotenv
 
+groq
