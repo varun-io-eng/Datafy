@@ -19,10 +19,11 @@ from sqlalchemy.exc import SQLAlchemyError
 import uuid
 
 # Optional: Gemini LLM import
+# Optional: Groq LLM import
 try:
-    import google.generativeai as genai
-except Exception:
-    genai = None
+    from groq import Groq
+except ImportError:
+    Groq = None
 
 # Optional: openpyxl for Excel export
 try:
@@ -436,45 +437,57 @@ init_user_table()
 # -------------------------
 # GEMINI CONFIG
 # -------------------------
-GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
-if genai is not None and GOOGLE_API_KEY:
-    try:
-        genai.configure(api_key=GOOGLE_API_KEY)
-    except Exception:
-        genai = None
+# -------------------------
+# GROQ CONFIG
+# -------------------------
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+
+try:
+    GROQ_API_KEY = st.secrets.get("GROQ_API_KEY", GROQ_API_KEY)
+except Exception:
+    pass
+
+client = Groq(api_key=GROQ_API_KEY) if Groq and GROQ_API_KEY else None
+
 
 def generate_sql_with_gemini(question, schema, chat_history=None, db_type="sqlite"):
-    """Generate SQL query using Gemini AI"""
-    if genai is None:
-        raise RuntimeError("LLM not configured. Please set GOOGLE_API_KEY environment variable.")
+    """Generate SQL query using Groq AI"""
+    if client is None:
+        raise RuntimeError(
+            "LLM not configured. Please set GROQ_API_KEY in Streamlit Secrets."
+        )
+
     if chat_history is None:
         chat_history = []
 
     context = "\n".join([
-        f"Q: {h.get('question')} → SQL: {h.get('sql')}" 
+        f"Q: {h.get('question')} → SQL: {h.get('sql')}"
         for h in chat_history[-3:]
         if h.get("sql")
     ])
 
-    # Database-specific guidance
     db_guidelines = {
         "sqlite": (
-            "Use only SQLite-compatible SQL. "
-            "Avoid unsupported functions like GREATEST(), LEAST(), DATE_FORMAT(), NOW(). "
-            "Use CASE WHEN statements and strftime() for dates."
+            "Use only SQLite-compatible SQL. Avoid GREATEST(), LEAST(), "
+            "DATE_FORMAT(), and NOW(). Use CASE WHEN and strftime() for dates."
         ),
         "mysql": (
-            "Use MySQL-compatible syntax. Functions like GREATEST(), DATE_FORMAT(), and CONCAT() are supported."
+            "Use MySQL-compatible syntax. GREATEST(), DATE_FORMAT(), "
+            "and CONCAT() are supported."
         ),
         "postgresql": (
-            "Use PostgreSQL syntax. Functions like GREATEST(), STRING_AGG(), and DATE_TRUNC() are supported."
+            "Use PostgreSQL-compatible syntax. GREATEST(), STRING_AGG(), "
+            "and DATE_TRUNC() are supported."
         ),
         "mssql": (
-            "Use SQL Server syntax. Use TOP instead of LIMIT. Use CONCAT or + for string concatenation."
-        )
+            "Use SQL Server syntax. Use TOP instead of LIMIT. "
+            "Use CONCAT or + for string concatenation."
+        ),
     }
 
-    db_hint = db_guidelines.get(db_type.lower(), "Generate standard SQL syntax.")
+    db_hint = db_guidelines.get(
+        db_type.lower(), "Generate standard SQL syntax."
+    )
 
     prompt = f"""You are an expert SQL query generator.
 
@@ -492,41 +505,42 @@ Previous queries context:
 User question:
 {question}
 
-Generate ONLY a valid SELECT query. Do not include:
-- Explanations or comments
-- Markdown formatting
-- Multiple queries
-- Any text before or after the query
-
+Generate ONLY one valid SELECT query.
+Do not include explanations, comments, Markdown, or multiple queries.
 Return the SQL query directly."""
 
     try:
-        model = genai.GenerativeModel("gemini-2.5-flash")
-        resp = model.generate_content(prompt)
-        sql = (resp.text or "").strip()
-        
-        # Clean up response
+        response = client.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.1,
+        )
+
+        sql = (response.choices[0].message.content or "").strip()
         sql = sql.replace("```sql", "").replace("```", "").strip()
-        
-        # Extract SELECT query
+
         if "select" in sql.lower():
             sql = sql[sql.lower().find("select"):]
+
         sql = sql.split(";")[0].strip()
 
         if not sql.lower().startswith("select"):
-            raise ValueError("LLM did not produce a valid SELECT query.")
+            raise ValueError("AI did not produce a valid SELECT query.")
 
         return sql
+
     except Exception as e:
         raise RuntimeError(f"Failed to generate SQL: {str(e)}")
 
 
 def generate_ai_explanation(question, df):
     """Generate AI-powered explanation of query results"""
-    if genai is None:
+    if client is None:
         return None
+
     try:
-        prompt = f"""Analyze this SQL query result and provide concise, actionable insights.
+        prompt = f"""Analyze this SQL query result and provide concise,
+actionable insights.
 
 User Question: {question}
 
@@ -544,9 +558,14 @@ Provide:
 
 Keep response under 150 words."""
 
-        model = genai.GenerativeModel("gemini-2.5-flash")
-        resp = model.generate_content(prompt)
-        return resp.text.strip()
+        response = client.chat.completions.create(
+            model="llama-3.3-70b-versatile",
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.3,
+        )
+
+        return (response.choices[0].message.content or "").strip()
+
     except Exception as e:
         return f"AI explanation unavailable: {str(e)}"
 
@@ -1150,7 +1169,7 @@ if st.session_state.logged_in:
 
             if manual_sql.strip():
                 sql_to_run = manual_sql.strip()
-            elif use_ai and genai:
+            elif use_ai and client:
                 with st.spinner("✨ AI is generating your SQL query..."):
                     try:
                         sql_to_run = generate_sql_with_gemini(
@@ -1208,7 +1227,7 @@ if st.session_state.logged_in:
                     st.dataframe(df, use_container_width=True, height=400)
 
                     # AI Explanation
-                    if genai and use_ai and question.strip():
+                  if client and use_ai and question.strip():
                         st.markdown("#### 💡 AI Insights & Analysis")
                         with st.spinner("✨ AI is analyzing your results..."):
                             explanation = generate_ai_explanation(question.strip(), df)
