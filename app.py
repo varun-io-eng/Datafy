@@ -387,18 +387,18 @@ def clear_session_data():
 # -------------------------
 def init_user_table():
     """Initialize user authentication database"""
-    if not os.path.exists(USER_DB_FILE):
-        conn = sqlite3.connect(USER_DB_FILE)
-        c = conn.cursor()
-        c.execute("""
-            CREATE TABLE users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL,
-                display_name TEXT
-            );
-        """)
-        conn.commit()
+    conn = sqlite3.connect(USER_DB_FILE)
+    try:
+        with conn:  # commits on success
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT UNIQUE NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    display_name TEXT
+                );
+            """)
+    finally:
         conn.close()
 
 def hash_password(password: str) -> str:
